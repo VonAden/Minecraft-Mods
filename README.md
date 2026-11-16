@@ -3,7 +3,13 @@
 A small Java mod for **Minecraft Java Edition 26.3** using **Fabric**.
 Type `/heal` to restore your health, hunger, and saturation.
 Requires cheats enabled in single-player or operator permission level 2 on a server.
-The command heals only the player running it; the server console cannot use it.
+`/heal` heals only the player running it.
+
+Type `/tpall` to teleport every other online player to your current position,
+including players in other dimensions. Each player keeps their facing direction.
+The command runs once each time you enter it and reports how many players were teleported.
+Both commands require operator permission level 2 (or cheats) and must be run by a player.
+When you are alone, `/tpall` reports zero players teleported.
 
 ## Build
 
@@ -14,7 +20,7 @@ Install a **Java 25 JDK** and set `JAVA_HOME` if needed. Gradle is included via 
 ```
 
 On Windows, use `gradlew.bat build`.
-The installable mod is `build/libs/simple-heal-1.1.0.jar` (use the file without `-sources`).
+The installable mod is `build/libs/simple-heal-1.2.0.jar` (use the file without `-sources`).
 
 ## Play
 

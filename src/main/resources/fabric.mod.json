@@ -3,7 +3,7 @@
   "id": "simpleheal",
   "version": "${version}",
   "name": "Simple Heal",
-  "description": "Adds an operator-only /heal command to restore health and hunger.",
+  "description": "Adds operator-only /heal and /tpall commands to restore health and bring players to you.",
   "authors": ["Minecraft-Mods contributors"],
   "license": "MIT",
   "environment": "*",
