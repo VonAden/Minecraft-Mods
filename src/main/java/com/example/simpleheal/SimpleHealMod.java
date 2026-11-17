@@ -12,6 +12,7 @@ import net.minecraft.network.chat.Component;
 public class SimpleHealMod implements ModInitializer {
     @Override
     public void onInitialize() {
+        com.example.simpleheal.guard.Guard.initialize();
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(Commands.literal("heal")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))

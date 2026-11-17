@@ -1,0 +1,27 @@
+# true = protection enabled. Applies to everyone, including operators.
+protections:
+  explosions: true
+  tnt: true
+  rockets: true
+  shulker-boxes: true
+  block-changes: true
+  fire: true
+  liquids: true
+  mob-griefing: true
+  creative-inventory: true
+  entity-protection: true
+  block-interactions: true
+  containers: true
+  pistons: true
+  entity-spawning: true
+  item-transfers: true
+  player-commands: true
+
+# Exact command roots, without '/'. No wildcard matching or implicit namespace handling.
+# These defaults keep the admin GUI accessible; its permission is still required.
+# Additional entries also allow arguments, so allow only trusted commands.
+allowed-player-commands:
+  - serverguard
+  - sguard
+  - serverguard:serverguard
+  - serverguard:sguard

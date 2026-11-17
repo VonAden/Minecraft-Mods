@@ -1,0 +1,15 @@
+name: ServerGuard
+version: '${version}'
+main: com.example.serverguard.ServerGuard
+api-version: '1.21'
+description: Server-wide protection toggles with an admin chest menu.
+commands:
+  serverguard:
+    description: Open the server protection menu
+    usage: /serverguard
+    aliases: [sguard]
+    permission: serverguard.admin
+permissions:
+  serverguard.admin:
+    description: Manage server-wide protections
+    default: op

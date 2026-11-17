@@ -3,17 +3,24 @@
   "id": "simpleheal",
   "version": "${version}",
   "name": "Simple Heal",
-  "description": "Adds operator-only /heal and /tpall commands to restore health and bring players to you.",
-  "authors": ["Minecraft-Mods contributors"],
+  "description": "Operator commands and server-wide protection toggles through /serverguard.",
+  "authors": [
+    "Minecraft-Mods contributors"
+  ],
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
-    "main": ["com.example.simpleheal.SimpleHealMod"]
+    "main": [
+      "com.example.simpleheal.SimpleHealMod"
+    ]
   },
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "~26.3",
     "java": ">=25",
     "fabric-api": "*"
-  }
+  },
+  "mixins": [
+    "simpleheal.mixins.json"
+  ]
 }
