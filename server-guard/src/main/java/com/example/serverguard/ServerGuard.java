@@ -25,6 +25,12 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class ServerGuard extends JavaPlugin implements Listener {
+    // Symmetric 5 / 6 / 5 layout across the three chest rows.
+    private static final int[] MENU_SLOTS = {
+        2, 3, 4, 5, 6,
+        10, 11, 12, 14, 15, 16,
+        20, 21, 22, 23, 24
+    };
     private enum Protection {
         EXPLOSIONS("explosions", Material.CREEPER_HEAD, "Block all explosions", "Stops blast damage and block destruction."),
         TNT("tnt", Material.TNT, "Block TNT", "Stops TNT placement, use, and priming."),
@@ -75,13 +81,13 @@ public final class ServerGuard extends JavaPlugin implements Listener {
 
     private void render(Inventory inventory) {
         for (Protection protection : Protection.values()) {
-            ItemStack item = new ItemStack(protection.icon);
+            ItemStack item = new ItemStack(enabled(protection) ? protection.icon : Material.RED_STAINED_GLASS_PANE);
             ItemMeta meta = item.getItemMeta();
             meta.setDisplayName((enabled(protection) ? "§a" : "§c") + protection.title);
             meta.setLore(List.of("§7" + protection.detail,
                 enabled(protection) ? "§aProtection ON" : "§cProtection OFF", "§eClick to toggle"));
             item.setItemMeta(meta);
-            inventory.setItem(9 + protection.ordinal(), item);
+            inventory.setItem(MENU_SLOTS[protection.ordinal()], item);
         }
     }
 
@@ -104,7 +110,7 @@ public final class ServerGuard extends JavaPlugin implements Listener {
         event.setCancelled(true); // Includes shift clicks, number keys, double clicks and bottom inventory.
         if (!event.getWhoClicked().hasPermission("serverguard.admin")) return;
         if (event.getClick() != ClickType.LEFT && event.getClick() != ClickType.RIGHT) return;
-        int index = event.getRawSlot() - 9;
+        int index = java.util.Arrays.binarySearch(MENU_SLOTS, event.getRawSlot());
         if (index < 0 || index >= Protection.values().length) return;
         Protection protection = Protection.values()[index];
         getConfig().set("protections." + protection.key, !enabled(protection));

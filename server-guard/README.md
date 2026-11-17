@@ -2,13 +2,19 @@
 
 Server-side Bukkit plugin built against Spigot 1.21.4, for Paper/Spigot Java Edition servers running Minecraft 1.21.4 or compatible newer releases (Java 21+). Newer releases need in-game verification. This is a separate plugin from the Fabric mod in the repository root; Fabric servers cannot load it.
 
+## Choose the server build first
+
+These instructions are for **Paper/Spigot**, not vanilla, Fabric, Forge, or NeoForge. Creating a `plugins` folder does not add plugin support. Check the server software selected in your hosting panel or the startup log before installing.
+
+The plugin currently compiles against **Spigot 1.21.4**. Compilation and handler tests do not establish compatibility with Minecraft 26.3. The repository root contains a separate **Minecraft 26.3 Fabric mod** installed in `mods` alongside Fabric API; it currently has fewer protection toggles than this plugin. Do not interchange these JARs.
+
 ## Install
 
 1. Build from the repository root: `./gradlew -p server-guard build` (build JDK: Java 25, emitted bytecode: Java 21).
-2. Copy `server-guard/build/libs/server-guard-1.1.0.jar` into the server's `plugins` directory.
+2. Copy `server-guard/build/libs/server-guard-1.1.1.jar` into the server's `plugins` directory.
 3. Restart the server.
 4. As an operator, run `/serverguard` or `/sguard`. Alternatively grant `serverguard.admin` using your permissions plugin.
-5. Click a menu icon to toggle its protection. Green means protection enabled; red means disabled. Settings save immediately to `plugins/ServerGuard/config.yml`, persist across restarts, and update other open admin menus.
+5. Click a menu icon to toggle its protection. The sixteen toggles use all three chest rows in a centered, symmetric 5 / 6 / 5 layout. Enabled protections show their normal item icon and green title; disabled protections show a red stained-glass pane and red title. Hovering shows the protection name, description and ON/OFF state. Settings save immediately to `plugins/ServerGuard/config.yml`, persist across restarts, and update other open admin menus.
 
 All sixteen protections default to **enabled** and apply server-wide to **all players, including admins**. There is no automatic admin bypass. This means players cannot build or break blocks until an admin disables that protection in the menu. The admin permission only allows managing settings.
 
@@ -37,7 +43,7 @@ Toggles overlap deliberately: TNT still cannot explode while explosion protectio
 
 ## Upgrade and command restrictions
 
-Replace the old plugin JAR with the 1.1.0 JAR (remove the old JAR so only one copy is installed) and restart. Existing protection values are preserved; missing settings are added from the defaults. **All seven new protections start ON**, so existing gameplay is restricted until you configure the GUI.
+Replace the old plugin JAR with the 1.1.1 JAR (remove the old JAR so only one copy is installed) and restart. Existing protection values are preserved; missing settings are added from the defaults. **All seven new protections start ON**, so existing gameplay is restricted until you configure the GUI.
 
 The default player command allowlist contains `serverguard`, `sguard`, `serverguard:serverguard` and `serverguard:sguard`, keeping the menu accessible. Normal permission checks still apply; listing the GUI command does not grant access. All other player commands are denied, including commands typed by operators. Disable the command toggle through the GUI or edit `allowed-player-commands` while the server is stopped. The console can still administer the server.
 
@@ -56,3 +62,13 @@ Build and mocked handler tests: `./gradlew -p server-guard build`. Tests exercis
 - With the new protections ON, test paintings/item frames, armor stands/equipment, boats/minecarts, mob buckets, PvP, entity interactions, chest theft, already-open windows, hopper/hopper-minecart transfers, both piston directions, farmland trampling, tools/harvesting, spawn eggs, breeding, projectiles, player drops and pickups.
 - Confirm ordinary players cannot use the GUI, allowed GUI aliases still work for admins with command protection ON, disallowed command roots/aliases/namespaces are rejected, and console commands still work.
 - Disable each new protection separately to verify the expected actions return when overlapping protections permit them. No ownership/plot bypass is provided.
+
+## Plugin not appearing or command unknown
+
+1. Confirm the actual server software and version from the startup log or hosting panel. On Paper/Spigot, enter `version` in the server console. The connected client's version alone does not identify the server version.
+2. Enter `plugins` in the **server console**. The player-command protection may block `/plugins` in-game. If ServerGuard is absent or disabled, inspect the startup log for ServerGuard and the complete associated exception.
+3. Verify that the JAR is in the running server instance's `plugins` directory, not a local client directory or another server instance. Keep only one ServerGuard JAR and perform a full stop/start.
+4. Check the server's `logs/latest.log` for load/enable errors. `UnsupportedClassVersionError` indicates an incompatible Java runtime; this plugin emits Java 21 bytecode. `NoSuchMethodError` or `NoSuchFieldError` can indicate a server API mismatch. Do not change `api-version` in the JAR to conceal a compatibility error.
+5. If ServerGuard is enabled, try `serverguard:serverguard` from an operator account in-game. This can distinguish a conflicting command from the plugin's own command. A permission-denied message means the command was found; verify `serverguard.admin` rather than treating that as a loading failure.
+
+For diagnosis, provide the actual server software/version, the exact command response, and startup log lines mentioning ServerGuard plus the full exception. See [Paper's installation guide](https://docs.papermc.io/paper/adding-plugins/) and [troubleshooting guide](https://docs.papermc.io/paper/basic-troubleshooting/).
