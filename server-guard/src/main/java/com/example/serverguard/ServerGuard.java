@@ -1,53 +1,37 @@
 package com.example.serverguard;
 
+import java.util.Arrays;
 import java.util.List;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.EntityType;
-import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Hanging;
-import org.bukkit.entity.Vehicle;
-import org.bukkit.entity.EnderCrystal;
-import org.bukkit.entity.Projectile;
-import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
+import org.bukkit.block.Block;
+import org.bukkit.command.*;
+import org.bukkit.entity.*;
+import org.bukkit.event.*;
 import org.bukkit.event.block.*;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.inventory.*;
-import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
-import org.bukkit.inventory.ItemStack;
+import org.bukkit.event.player.*;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.hanging.*;
+import org.bukkit.event.vehicle.*;
+import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class ServerGuard extends JavaPlugin implements Listener {
-    // Symmetric 5 / 6 / 5 layout across the three chest rows.
-    private static final int[] MENU_SLOTS = {
-        2, 3, 4, 5, 6,
-        10, 11, 12, 14, 15, 16,
-        20, 21, 22, 23, 24
-    };
-    private enum Protection {
-        EXPLOSIONS("explosions", Material.CREEPER_HEAD, "Block all explosions", "Stops blast damage and block destruction."),
-        TNT("tnt", Material.TNT, "Block TNT", "Stops TNT placement, use, and priming."),
-        ROCKETS("rockets", Material.FIREWORK_ROCKET, "Block rockets", "Stops firework use and spawning; includes elytra boosts."),
-        SHULKERS("shulker-boxes", Material.SHULKER_BOX, "Block shulker boxes", "Stops placement, opening, and dispenser placement."),
-        BLOCKS("block-changes", Material.DIAMOND_PICKAXE, "Block building and breaking", "Stops player block placement and breaking."),
-        FIRE("fire", Material.FLINT_AND_STEEL, "Block fire", "Stops ignition, spread, and burning."),
-        LIQUIDS("liquids", Material.LAVA_BUCKET, "Block liquid changes", "Stops buckets, dispensers, and liquid flow."),
-        MOBS("mob-griefing", Material.ENDERMAN_SPAWN_EGG, "Block mob griefing", "Stops entities changing blocks."),
-        CREATIVE("creative-inventory", Material.CHEST, "Block creative inventory changes", "Stops creative item selection and saved hotbar loads."),
-        ENTITIES("entity-protection", Material.ARMOR_STAND, "Protect entities", "Stops damage, removal, and equipment changes."),
-        INTERACTIONS("block-interactions", Material.LEVER, "Block interactions", "Stops block/item use and farmland trampling."),
-        CONTAINERS("containers", Material.BARREL, "Protect containers", "Stops container access and hopper transfers."),
-        PISTONS("pistons", Material.PISTON, "Block pistons", "Stops piston extension and retraction."),
-        SPAWNING("entity-spawning", Material.ZOMBIE_SPAWN_EGG, "Block entity spawning", "Stops mobs, decorations, vehicles, and projectiles."),
-        ITEMS("item-transfers", Material.HOPPER, "Block item drops and pickups", "Stops players dropping or picking up items."),
-        COMMANDS("player-commands", Material.COMMAND_BLOCK, "Restrict player commands", "Allows only command roots listed in config.");
+    private static final int[] MENU_SLOTS = {11, 13, 15, 20, 22, 24, 29, 31, 33, 40};
+    enum Protection {
+        EXPLOSIONS("explosions", Material.TNT, "Delete explosive items and entities", "Deletes TNT, fireworks, beds, crystals, anchors and explosive mobs."),
+        SHULKERS("shulker-boxes", Material.SHULKER_BOX, "Delete shulker boxes", "Removes shulker items and placed boxes."),
+        MOBS("mob-griefing", Material.ENDERMAN_SPAWN_EGG, "Stop mob griefing", "Stops non-operator entities changing blocks."),
+        CREATIVE("creative-inventory", Material.CHEST, "Block creative inventory / hotbar loads", "Rejects creative inventory changes for non-operators."),
+        ENTITIES("entity-protection", Material.ARMOR_STAND, "Protect entities", "Stops non-operators damaging or changing entities."),
+        CONTAINERS("containers", Material.BARREL, "Protect containers", "Stops non-operators opening containers and automation transfers."),
+        SPAWNING("entity-spawning", Material.ZOMBIE_SPAWN_EGG, "Block entity spawning", "Stops non-operator mobs, vehicles and projectiles."),
+        ITEMS("item-transfers", Material.HOPPER, "Block item drops and pickups", "Stops non-operator drops and pickups."),
+        REDSTONE("redstone", Material.REDSTONE, "Disable all redstone", "Global shutdown, including operator-built machinery."),
+        ACCESS("restricted-blocks", Material.BEACON, "Restrict anchors and beacons", "Stops non-operators accessing beacons or anchors.");
         final String key;
         final Material icon;
         final String title;
@@ -56,29 +40,42 @@ public final class ServerGuard extends JavaPlugin implements Listener {
             this.key = key; this.icon = icon; this.title = title; this.detail = detail;
         }
     }
-
     private static final class Menu implements InventoryHolder {
-        private final Inventory inventory = Bukkit.createInventory(this, 27, "ServerGuard protections");
+        private final Inventory inventory = Bukkit.createInventory(this, 54, "ServerGuard protections");
         @Override public Inventory getInventory() { return inventory; }
     }
-
+    private WorldCleanup cleanup;
     @Override public void onEnable() {
         saveDefaultConfig();
         getConfig().options().copyDefaults(true);
+        for (String key : List.of("tnt", "rockets", "block-changes", "fire", "liquids", "block-interactions", "pistons", "player-commands"))
+            getConfig().set("protections." + key, null);
+        getConfig().set("allowed-player-commands", null);
         saveConfig();
+        cleanup = new WorldCleanup(this);
         getServer().getPluginManager().registerEvents(this, this);
+        Bukkit.getWorlds().forEach(world -> Arrays.stream(world.getLoadedChunks()).forEach(cleanup::enqueue));
+        Bukkit.getScheduler().runTaskTimer(this, cleanup::tick, 1L, 1L);
+        Bukkit.getScheduler().runTaskTimer(this, cleanup::sweep, 1L, 20L);
     }
-
     @Override public void onDisable() {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.getOpenInventory().getTopInventory().getHolder() instanceof Menu) player.closeInventory();
-        }
+        for (Player player : Bukkit.getOnlinePlayers())
+            if (isMenu(player.getOpenInventory().getTopInventory())) player.closeInventory();
     }
-
-    private boolean enabled(Protection protection) {
-        return getConfig().getBoolean("protections." + protection.key, true);
+    boolean enabled(Protection protection) { return getConfig().getBoolean("protections." + protection.key, true); }
+    static boolean operator(org.bukkit.entity.Entity entity) { return entity instanceof Player player && player.isOp(); }
+    private boolean operatorActor(org.bukkit.entity.Entity entity) {
+        if (operator(entity)) return true;
+        if (entity instanceof Projectile projectile) return projectile.getShooter() instanceof Player p && p.isOp();
+        if (entity instanceof TNTPrimed tnt) return operator(tnt.getSource());
+        return false;
     }
-
+    static boolean isMenu(Inventory inventory) { return inventory.getHolder() instanceof Menu; }
+    boolean forbidden(Material type) {
+        return (enabled(Protection.EXPLOSIONS) && GuardRules.explosiveItem(type))
+            || (enabled(Protection.REDSTONE) && GuardRules.redstone(type))
+            || (enabled(Protection.SHULKERS) && type.name().endsWith("SHULKER_BOX"));
+    }
     private void render(Inventory inventory) {
         for (Protection protection : Protection.values()) {
             ItemStack item = new ItemStack(enabled(protection) ? protection.icon : Material.RED_STAINED_GLASS_PANE);
@@ -90,196 +87,185 @@ public final class ServerGuard extends JavaPlugin implements Listener {
             inventory.setItem(MENU_SLOTS[protection.ordinal()], item);
         }
     }
-
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!sender.hasPermission("serverguard.admin")) {
-            sender.sendMessage("You do not have permission to manage protections.");
-        } else if (sender instanceof Player player) {
-            Menu menu = new Menu();
-            render(menu.getInventory());
-            player.openInventory(menu.getInventory());
+        if (!sender.isOp() && !sender.hasPermission("serverguard.admin")) sender.sendMessage("You do not have permission to manage protections.");
+        else if (sender instanceof Player player) {
+            Menu menu = new Menu(); render(menu.getInventory()); player.openInventory(menu.getInventory());
         } else sender.sendMessage("Run this command in-game to open the chest menu.");
         return true;
     }
-
+    private boolean blockedInventory(Inventory inventory) {
+        if (isMenu(inventory)) return false;
+        InventoryType type = inventory.getType();
+        return (enabled(Protection.CONTAINERS) && type != InventoryType.CRAFTING && type != InventoryType.CREATIVE)
+            || (enabled(Protection.SHULKERS) && type == InventoryType.SHULKER_BOX)
+            || (enabled(Protection.ACCESS) && type == InventoryType.BEACON);
+    }
+    private void deferSanitize(Player player) {
+        Bukkit.getScheduler().runTask(this, () -> { if (player.isOnline()) cleanup.sanitize(player); });
+    }
     @EventHandler public void onMenuClick(InventoryClickEvent event) {
-        if (!(event.getView().getTopInventory().getHolder() instanceof Menu)) {
-            if (blockedInventory(event.getView().getTopInventory())) event.setCancelled(true);
+        Inventory top = event.getView().getTopInventory();
+        if (!isMenu(top)) {
+            if (!event.getWhoClicked().isOp() && blockedInventory(top)) event.setCancelled(true);
+            if (event.getWhoClicked() instanceof Player player && !player.isOp()) deferSanitize(player);
             return;
         }
-        event.setCancelled(true); // Includes shift clicks, number keys, double clicks and bottom inventory.
-        if (!event.getWhoClicked().hasPermission("serverguard.admin")) return;
+        event.setCancelled(true); // Operators cannot take or overwrite menu buttons either.
+        if (!event.getWhoClicked().isOp() && !event.getWhoClicked().hasPermission("serverguard.admin")) return;
         if (event.getClick() != ClickType.LEFT && event.getClick() != ClickType.RIGHT) return;
-        int index = java.util.Arrays.binarySearch(MENU_SLOTS, event.getRawSlot());
-        if (index < 0 || index >= Protection.values().length) return;
+        int index = Arrays.binarySearch(MENU_SLOTS, event.getRawSlot());
+        if (index < 0) return;
         Protection protection = Protection.values()[index];
-        getConfig().set("protections." + protection.key, !enabled(protection));
-        saveConfig();
+        getConfig().set("protections." + protection.key, !enabled(protection)); saveConfig();
         for (Player player : Bukkit.getOnlinePlayers()) {
-            Inventory top = player.getOpenInventory().getTopInventory();
-            if (top.getHolder() instanceof Menu) render(top);
+            Inventory inventory = player.getOpenInventory().getTopInventory();
+            if (isMenu(inventory)) render(inventory);
         }
+        if (enabled(protection)) Bukkit.getWorlds().forEach(world -> Arrays.stream(world.getLoadedChunks()).forEach(cleanup::enqueue));
     }
-
     @EventHandler public void onMenuDrag(InventoryDragEvent event) {
-        if (event.getView().getTopInventory().getHolder() instanceof Menu
-            || blockedInventory(event.getView().getTopInventory())) event.setCancelled(true);
+        Inventory top = event.getView().getTopInventory();
+        if (isMenu(top) || (!event.getWhoClicked().isOp() && blockedInventory(top))) event.setCancelled(true);
+        if (!isMenu(top) && event.getWhoClicked() instanceof Player p && !p.isOp()) deferSanitize(p);
     }
-
-    private boolean shulker(Material type) { return type.name().endsWith("SHULKER_BOX"); }
-    private boolean blockedItem(Material type) {
-        return (enabled(Protection.TNT) && (type == Material.TNT || type == Material.TNT_MINECART))
-            || (enabled(Protection.ROCKETS) && type == Material.FIREWORK_ROCKET)
-            || (enabled(Protection.SHULKERS) && shulker(type));
-    }
-
     @EventHandler public void onInteract(PlayerInteractEvent event) {
-        if (enabled(Protection.INTERACTIONS) || (event.getItem() != null && blockedItem(event.getItem().getType()))
-            || (event.getClickedBlock() != null && enabled(Protection.SHULKERS)
-                && shulker(event.getClickedBlock().getType()))) event.setCancelled(true);
+        Block block = event.getClickedBlock();
+        // Redstone is global, even for operators.
+        if (block != null && enabled(Protection.REDSTONE) && GuardRules.redstone(block.getType())) { event.setCancelled(true); return; }
+        if (event.getPlayer().isOp()) return;
+        ItemStack item = event.getItem();
+        if (item != null && enabled(Protection.SPAWNING) && item.getType().name().endsWith("_SPAWN_EGG")) event.setCancelled(true);
+        if (item != null && forbidden(item.getType())) {
+            event.getPlayer().getInventory().setItem(event.getHand(), new ItemStack(Material.AIR));
+            event.setCancelled(true);
+        }
+        if (block != null && enabled(Protection.ACCESS)
+            && (block.getType() == Material.BEACON || block.getType() == Material.RESPAWN_ANCHOR)) event.setCancelled(true);
     }
     @EventHandler(ignoreCancelled = true) public void onPlace(BlockPlaceEvent event) {
-        if (enabled(Protection.BLOCKS) || blockedItem(event.getBlockPlaced().getType())) event.setCancelled(true);
+        if (enabled(Protection.REDSTONE) && GuardRules.redstone(event.getBlockPlaced().getType())) {
+            event.getBlockPlaced().setType(Material.AIR, false);
+            if (!event.getPlayer().isOp()) event.getPlayer().getInventory().setItem(event.getHand(), new ItemStack(Material.AIR));
+        } else if (!event.getPlayer().isOp() && forbidden(event.getBlockPlaced().getType())) {
+            event.getBlockPlaced().setType(Material.AIR, false);
+            event.getPlayer().getInventory().setItem(event.getHand(), new ItemStack(Material.AIR));
+        } else if (forbidden(event.getBlockPlaced().getType())) cleanup.enqueue(event.getBlockPlaced().getChunk());
     }
-    @EventHandler(ignoreCancelled = true) public void onBreak(BlockBreakEvent event) {
-        if (enabled(Protection.BLOCKS)) event.setCancelled(true);
-    }
+    // No general block-break handler: players may build and break normally.
     @EventHandler(ignoreCancelled = true) public void onEntityExplosion(EntityExplodeEvent event) {
-        if (enabled(Protection.EXPLOSIONS)) event.setCancelled(true);
+        if (enabled(Protection.EXPLOSIONS)) { event.setCancelled(true); event.getEntity().remove(); }
     }
     @EventHandler(ignoreCancelled = true) public void onBlockExplosion(BlockExplodeEvent event) {
-        if (enabled(Protection.EXPLOSIONS)) event.setCancelled(true);
+        if (enabled(Protection.EXPLOSIONS)) { event.setCancelled(true); cleanup.cleanBlock(event.getBlock()); }
+    }
+    @EventHandler(ignoreCancelled = true) public void onFirework(FireworkExplodeEvent event) {
+        if (enabled(Protection.EXPLOSIONS)) { event.setCancelled(true); event.getEntity().remove(); }
     }
     @EventHandler(ignoreCancelled = true) public void onPrime(ExplosionPrimeEvent event) {
-        if (enabled(Protection.EXPLOSIONS) || (enabled(Protection.TNT)
-            && (event.getEntityType() == EntityType.TNT || event.getEntityType() == EntityType.TNT_MINECART))) event.setCancelled(true);
+        if (enabled(Protection.EXPLOSIONS)) { event.setCancelled(true); event.getEntity().remove(); }
     }
     @EventHandler(ignoreCancelled = true) public void onTntPrime(TNTPrimeEvent event) {
-        if (enabled(Protection.TNT)) event.setCancelled(true);
+        if (enabled(Protection.EXPLOSIONS)) { event.setCancelled(true); event.getBlock().setType(Material.AIR, false); }
     }
     @EventHandler(ignoreCancelled = true) public void onDamage(EntityDamageEvent event) {
-        if (enabled(Protection.ENTITIES) || (enabled(Protection.EXPLOSIONS) && (event.getCause() == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
-            || event.getCause() == EntityDamageEvent.DamageCause.ENTITY_EXPLOSION))) event.setCancelled(true);
+        if (event instanceof EntityDamageByEntityEvent byEntity && operatorActor(byEntity.getDamager())) return;
+        if (operator(event.getEntity())) return;
+        if (enabled(Protection.ENTITIES) || (enabled(Protection.EXPLOSIONS)
+            && (event.getCause() == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION || event.getCause() == EntityDamageEvent.DamageCause.ENTITY_EXPLOSION))) event.setCancelled(true);
+    }
+    private boolean deleteSpawn(Entity entity) {
+        return enabled(Protection.EXPLOSIONS) && GuardRules.explosiveEntity(entity.getType());
     }
     @EventHandler(ignoreCancelled = true) public void onSpawn(EntitySpawnEvent event) {
-        if ((enabled(Protection.SPAWNING) && protectedSpawn(event.getEntity()))
-            || (enabled(Protection.ROCKETS) && event.getEntityType() == EntityType.FIREWORK_ROCKET)
-            || (enabled(Protection.TNT) && event.getEntityType() == EntityType.TNT)) event.setCancelled(true);
+        if (deleteSpawn(event.getEntity())) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onVehicleCreate(org.bukkit.event.vehicle.VehicleCreateEvent event) {
-        if (enabled(Protection.SPAWNING) || (enabled(Protection.TNT) && event.getVehicle().getType() == EntityType.TNT_MINECART)) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onRocketDamage(EntityDamageByEntityEvent event) {
-        if (enabled(Protection.ROCKETS) && event.getDamager().getType() == EntityType.FIREWORK_ROCKET) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onDispense(BlockDispenseEvent event) {
-        Material type = event.getItem().getType();
-        if (blockedItem(type) || (enabled(Protection.LIQUIDS) && type.name().endsWith("BUCKET"))
-            || (enabled(Protection.FIRE) && (type == Material.FLINT_AND_STEEL || type == Material.FIRE_CHARGE))) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onOpen(InventoryOpenEvent event) {
-        if (blockedInventory(event.getInventory())) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onIgnite(BlockIgniteEvent event) {
-        if (enabled(Protection.FIRE)) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onBurn(BlockBurnEvent event) {
-        if (enabled(Protection.FIRE)) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onSpread(BlockSpreadEvent event) {
-        if (enabled(Protection.FIRE) && (event.getSource().getType() == Material.FIRE
-            || event.getSource().getType() == Material.SOUL_FIRE)) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onFlow(BlockFromToEvent event) {
-        if (enabled(Protection.LIQUIDS) && event.getBlock().isLiquid()) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onBucketEmpty(org.bukkit.event.player.PlayerBucketEmptyEvent event) {
-        if (enabled(Protection.LIQUIDS)) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onBucketFill(org.bukkit.event.player.PlayerBucketFillEvent event) {
-        if (enabled(Protection.LIQUIDS)) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onEntityChange(EntityChangeBlockEvent event) {
-        if (enabled(Protection.MOBS)) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onCreative(InventoryCreativeEvent event) {
-        if (enabled(Protection.CREATIVE)) event.setCancelled(true);
-    }
-
-    private boolean blockedInventory(Inventory inventory) {
-        if (inventory.getHolder() instanceof Menu) return false;
-        return (enabled(Protection.CONTAINERS) && inventory.getType() != InventoryType.CRAFTING
-            && inventory.getType() != InventoryType.CREATIVE)
-            || (enabled(Protection.SHULKERS) && inventory.getType() == InventoryType.SHULKER_BOX);
-    }
-
-    private boolean protectedSpawn(org.bukkit.entity.Entity entity) {
-        return entity instanceof LivingEntity || entity instanceof Hanging || entity instanceof Vehicle
-            || entity instanceof EnderCrystal || entity instanceof Projectile;
-    }
-
     @EventHandler(ignoreCancelled = true) public void onCreatureSpawn(CreatureSpawnEvent event) {
-        if (enabled(Protection.SPAWNING)) event.setCancelled(true);
+        if (deleteSpawn(event.getEntity())) { event.setCancelled(true); return; }
+        // Player spawn eggs are handled at interaction, with reliable actor attribution.
+        // Natural spawning and console/operator summons otherwise follow server settings.
     }
     @EventHandler(ignoreCancelled = true) public void onEntityPlace(EntityPlaceEvent event) {
-        if (enabled(Protection.SPAWNING)) event.setCancelled(true);
+        if (!operator(event.getPlayer()) && enabled(Protection.SPAWNING)) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onHangingPlace(org.bukkit.event.hanging.HangingPlaceEvent event) {
-        if (enabled(Protection.SPAWNING)) event.setCancelled(true);
+    @EventHandler(ignoreCancelled = true) public void onHangingPlace(HangingPlaceEvent event) {
+        if (!operator(event.getPlayer()) && enabled(Protection.SPAWNING)) event.setCancelled(true);
     }
     @EventHandler(ignoreCancelled = true) public void onProjectileLaunch(ProjectileLaunchEvent event) {
-        if (enabled(Protection.SPAWNING)) event.setCancelled(true);
+        if (deleteSpawn(event.getEntity()) || (!operatorActor(event.getEntity()) && enabled(Protection.SPAWNING))) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onHangingBreak(org.bukkit.event.hanging.HangingBreakEvent event) {
+    @EventHandler(ignoreCancelled = true) public void onVehicleCreate(VehicleCreateEvent event) {
+        if (deleteSpawn(event.getVehicle())) event.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void onHangingBreak(HangingBreakEvent event) {
+        if (event instanceof HangingBreakByEntityEvent byEntity && operatorActor(byEntity.getRemover())) return;
         if (enabled(Protection.ENTITIES)) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onVehicleDamage(org.bukkit.event.vehicle.VehicleDamageEvent event) {
-        if (enabled(Protection.ENTITIES)) event.setCancelled(true);
+    @EventHandler(ignoreCancelled = true) public void onVehicleDamage(VehicleDamageEvent event) {
+        if (!operatorActor(event.getAttacker()) && enabled(Protection.ENTITIES)) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onVehicleDestroy(org.bukkit.event.vehicle.VehicleDestroyEvent event) {
-        if (enabled(Protection.ENTITIES)) event.setCancelled(true);
+    @EventHandler(ignoreCancelled = true) public void onVehicleDestroy(VehicleDestroyEvent event) {
+        if (!operatorActor(event.getAttacker()) && enabled(Protection.ENTITIES)) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onArmorStand(org.bukkit.event.player.PlayerArmorStandManipulateEvent event) {
-        if (enabled(Protection.ENTITIES)) event.setCancelled(true);
+    @EventHandler(ignoreCancelled = true) public void onArmorStand(PlayerArmorStandManipulateEvent event) {
+        if (!event.getPlayer().isOp() && enabled(Protection.ENTITIES)) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onEntityInteract(org.bukkit.event.player.PlayerInteractEntityEvent event) {
-        if (enabled(Protection.ENTITIES)) event.setCancelled(true);
+    @EventHandler(ignoreCancelled = true) public void onEntityInteract(PlayerInteractEntityEvent event) {
+        if (!event.getPlayer().isOp() && (enabled(Protection.ENTITIES) || enabled(Protection.SPAWNING))) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onEntityInteractAt(org.bukkit.event.player.PlayerInteractAtEntityEvent event) {
-        if (enabled(Protection.ENTITIES)) event.setCancelled(true);
+    @EventHandler(ignoreCancelled = true) public void onEntityInteractAt(PlayerInteractAtEntityEvent event) {
+        if (!event.getPlayer().isOp() && (enabled(Protection.ENTITIES) || enabled(Protection.SPAWNING))) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onBucketEntity(org.bukkit.event.player.PlayerBucketEntityEvent event) {
-        if (enabled(Protection.ENTITIES) || enabled(Protection.LIQUIDS)) event.setCancelled(true);
+    @EventHandler(ignoreCancelled = true) public void onBucketEntity(PlayerBucketEntityEvent event) {
+        if (!event.getPlayer().isOp() && enabled(Protection.ENTITIES)) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onPistonExtend(BlockPistonExtendEvent event) {
-        if (enabled(Protection.PISTONS)) event.setCancelled(true);
+    @EventHandler(ignoreCancelled = true) public void onEntityChange(EntityChangeBlockEvent event) {
+        if (!operator(event.getEntity()) && enabled(Protection.MOBS)) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onPistonRetract(BlockPistonRetractEvent event) {
-        if (enabled(Protection.PISTONS)) event.setCancelled(true);
+    @EventHandler(ignoreCancelled = true) public void onCreative(InventoryCreativeEvent event) {
+        if (!event.getWhoClicked().isOp() && enabled(Protection.CREATIVE)) event.setCancelled(true);
+        if (event.getWhoClicked() instanceof Player p && !p.isOp()) deferSanitize(p);
     }
-    @EventHandler(ignoreCancelled = true) public void onInventoryMove(InventoryMoveItemEvent event) {
-        if (blockedInventory(event.getSource()) || blockedInventory(event.getDestination())) event.setCancelled(true);
+    @EventHandler(ignoreCancelled = true) public void onOpen(InventoryOpenEvent event) {
+        if (!event.getPlayer().isOp() && blockedInventory(event.getInventory())) event.setCancelled(true);
     }
-    @EventHandler(ignoreCancelled = true) public void onInventoryPickup(InventoryPickupItemEvent event) {
-        if (blockedInventory(event.getInventory())) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onDrop(org.bukkit.event.player.PlayerDropItemEvent event) {
-        if (enabled(Protection.ITEMS)) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onPickup(EntityPickupItemEvent event) {
-        if (enabled(Protection.ITEMS) && event.getEntity() instanceof Player) event.setCancelled(true);
-    }
-    @EventHandler(ignoreCancelled = true) public void onPlayerCommand(org.bukkit.event.player.PlayerCommandPreprocessEvent event) {
-        if (!enabled(Protection.COMMANDS)) return;
-        String message = event.getMessage();
-        String root = message.substring(message.startsWith("/") ? 1 : 0).strip()
-            .split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
-        // Exact roots only: aliases and namespaces must each be explicitly allowed.
-        boolean allowed = getConfig().getStringList("allowed-player-commands").stream()
-            .anyMatch(entry -> root.equals(entry.toLowerCase(java.util.Locale.ROOT)));
-        if (!allowed) {
+    @EventHandler(ignoreCancelled = true) public void onDispense(BlockDispenseEvent event) {
+        if (enabled(Protection.REDSTONE)) { event.setCancelled(true); return; }
+        if (enabled(Protection.SPAWNING) && event.getItem().getType().name().endsWith("_SPAWN_EGG")) {
+            event.setCancelled(true); return;
+        }
+        if (forbidden(event.getItem().getType())) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage("Player commands are restricted by ServerGuard.");
+            if (event.getBlock().getState() instanceof org.bukkit.block.Container container) cleanup.sanitize(container.getInventory());
         }
     }
+    @EventHandler public void onRedstone(BlockRedstoneEvent event) {
+        if (enabled(Protection.REDSTONE)) event.setNewCurrent(0);
+    }
+    @EventHandler(ignoreCancelled = true) public void onPistonExtend(BlockPistonExtendEvent event) {
+        if (enabled(Protection.REDSTONE)) event.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void onPistonRetract(BlockPistonRetractEvent event) {
+        if (enabled(Protection.REDSTONE)) event.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void onCrafter(CrafterCraftEvent event) {
+        if (enabled(Protection.REDSTONE)) event.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void onInventoryMove(InventoryMoveItemEvent event) {
+        if (enabled(Protection.REDSTONE) || blockedInventory(event.getSource()) || blockedInventory(event.getDestination())) event.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void onInventoryPickup(InventoryPickupItemEvent event) {
+        if (enabled(Protection.REDSTONE) || blockedInventory(event.getInventory())) event.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void onDrop(PlayerDropItemEvent event) {
+        if (!event.getPlayer().isOp() && forbidden(event.getItemDrop().getItemStack().getType())) event.getItemDrop().remove();
+        else if (!event.getPlayer().isOp() && enabled(Protection.ITEMS)) event.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled = true) public void onPickup(EntityPickupItemEvent event) {
+        if (operator(event.getEntity())) return;
+        if (forbidden(event.getItem().getItemStack().getType())) { event.setCancelled(true); event.getItem().remove(); }
+        else if (event.getEntity() instanceof Player && enabled(Protection.ITEMS)) event.setCancelled(true);
+    }
+    @EventHandler public void onJoin(PlayerJoinEvent event) { cleanup.sanitize(event.getPlayer()); }
+    @EventHandler public void onChunkLoad(ChunkLoadEvent event) { cleanup.enqueue(event.getChunk()); }
 }

@@ -3,146 +3,156 @@ package com.example.serverguard;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import java.util.List;
+import org.bukkit.*;
+import org.bukkit.block.Block;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.entity.Player;
-import org.bukkit.event.block.BlockPistonExtendEvent;
-import org.bukkit.event.block.BlockPistonRetractEvent;
-import org.bukkit.event.entity.CreatureSpawnEvent;
-import org.bukkit.event.entity.EntityDamageEvent;
-import org.bukkit.event.hanging.HangingBreakEvent;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryMoveItemEvent;
-import org.bukkit.event.inventory.InventoryOpenEvent;
-import org.bukkit.event.inventory.InventoryType;
-import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
-import org.bukkit.event.player.PlayerCommandPreprocessEvent;
-import org.bukkit.event.player.PlayerDropItemEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryView;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
+import org.bukkit.entity.*;
+import org.bukkit.event.block.*;
+import org.bukkit.event.entity.*;
+import org.bukkit.event.inventory.*;
+import org.bukkit.event.player.*;
+import org.bukkit.inventory.*;
+import org.junit.jupiter.api.*;
 
 class ServerGuardTest {
+    private static Server server;
     private ServerGuard guard;
     private YamlConfiguration config;
-
-    @BeforeAll @SuppressWarnings({"rawtypes", "unchecked"})
-    static void serverRegistries() {
-        org.bukkit.Server server = mock(org.bukkit.Server.class);
+    @BeforeAll @SuppressWarnings({"rawtypes", "unchecked"}) static void serverRegistries() {
+        server = mock(Server.class);
         when(server.getLogger()).thenReturn(java.util.logging.Logger.getLogger("ServerGuardTest"));
-        when(server.getRegistry(any())).thenAnswer(invocation -> mock(org.bukkit.Registry.class));
-        org.bukkit.Bukkit.setServer(server);
+        when(server.getRegistry(any())).thenAnswer(invocation -> mock(Registry.class));
+        when(server.getScheduler()).thenReturn(mock(org.bukkit.scheduler.BukkitScheduler.class));
+        Bukkit.setServer(server);
     }
     @BeforeEach void setup() {
         guard = mock(ServerGuard.class, CALLS_REAL_METHODS);
         config = new YamlConfiguration();
         doReturn(config).when(guard).getConfig();
     }
-    @Test void entityProtectionCoversNonExplosionDamageAndEquipmentAndDecorations() {
-        EntityDamageEvent damage = mock(EntityDamageEvent.class);
-        when(damage.getCause()).thenReturn(EntityDamageEvent.DamageCause.ENTITY_ATTACK);
-        guard.onDamage(damage);
-        verify(damage).setCancelled(true);
-        PlayerArmorStandManipulateEvent equipment = mock(PlayerArmorStandManipulateEvent.class);
-        guard.onArmorStand(equipment);
-        verify(equipment).setCancelled(true);
-        HangingBreakEvent hanging = mock(HangingBreakEvent.class);
-        guard.onHangingBreak(hanging);
-        verify(hanging).setCancelled(true);
-
-        config.set("protections.entity-protection", false);
-        EntityDamageEvent permitted = mock(EntityDamageEvent.class);
-        when(permitted.getCause()).thenReturn(EntityDamageEvent.DamageCause.ENTITY_ATTACK);
-        guard.onDamage(permitted);
-        verify(permitted, never()).setCancelled(true);
-        EntityDamageEvent explosion = mock(EntityDamageEvent.class);
-        when(explosion.getCause()).thenReturn(EntityDamageEvent.DamageCause.BLOCK_EXPLOSION);
-        guard.onDamage(explosion);
-        verify(explosion).setCancelled(true); // Independent explosion toggle still applies.
-    }
-    @Test void pistonAndSpawnAndDropTogglesAllowActionsWhenDisabled() {
-        BlockPistonExtendEvent extend = mock(BlockPistonExtendEvent.class);
-        BlockPistonRetractEvent retract = mock(BlockPistonRetractEvent.class);
-        CreatureSpawnEvent spawn = mock(CreatureSpawnEvent.class);
-        PlayerDropItemEvent drop = mock(PlayerDropItemEvent.class);
-        guard.onPistonExtend(extend); guard.onPistonRetract(retract);
-        guard.onCreatureSpawn(spawn); guard.onDrop(drop);
-        verify(extend).setCancelled(true); verify(retract).setCancelled(true);
-        verify(spawn).setCancelled(true); verify(drop).setCancelled(true);
-        config.set("protections.pistons", false);
-        config.set("protections.entity-spawning", false);
-        config.set("protections.item-transfers", false);
-        clearInvocations(extend, retract, spawn, drop);
-        guard.onPistonExtend(extend); guard.onPistonRetract(retract);
-        guard.onCreatureSpawn(spawn); guard.onDrop(drop);
-        verify(extend, never()).setCancelled(true); verify(retract, never()).setCancelled(true);
-        verify(spawn, never()).setCancelled(true); verify(drop, never()).setCancelled(true);
+    private Player player(boolean op) {
+        Player player = mock(Player.class); when(player.isOp()).thenReturn(op); return player;
     }
     private Inventory inventory(InventoryType type) {
-        Inventory inventory = mock(Inventory.class);
-        when(inventory.getType()).thenReturn(type);
-        return inventory;
+        Inventory inventory = mock(Inventory.class); when(inventory.getType()).thenReturn(type); return inventory;
     }
-    @Test void containersIncludeExistingOpenWindowsAndHoppersButAllowPlayerCrafting() {
+    @Test void operatorCanOpenContainersWhileNonOperatorsCannot() {
         Inventory chest = inventory(InventoryType.CHEST);
-        InventoryOpenEvent open = mock(InventoryOpenEvent.class);
-        when(open.getInventory()).thenReturn(chest);
-        guard.onOpen(open);
-        verify(open).setCancelled(true);
-        InventoryMoveItemEvent move = mock(InventoryMoveItemEvent.class);
-        when(move.getSource()).thenReturn(chest);
-        Inventory hopper = inventory(InventoryType.HOPPER);
-        when(move.getDestination()).thenReturn(hopper);
-        guard.onInventoryMove(move);
-        verify(move).setCancelled(true);
-        InventoryClickEvent click = mock(InventoryClickEvent.class);
-        InventoryView view = mock(InventoryView.class);
-        when(click.getView()).thenReturn(view);
-        when(view.getTopInventory()).thenReturn(chest);
-        guard.onMenuClick(click);
-        verify(click).setCancelled(true);
-        Inventory crafting = inventory(InventoryType.CRAFTING);
-        when(view.getTopInventory()).thenReturn(crafting);
-        clearInvocations(click);
-        guard.onMenuClick(click);
-        verify(click, never()).setCancelled(true);
+        InventoryOpenEvent event = mock(InventoryOpenEvent.class);
+        when(event.getInventory()).thenReturn(chest);
+        doReturn(player(false)).when(event).getPlayer();
+        guard.onOpen(event); verify(event).setCancelled(true);
+        doReturn(player(true)).when(event).getPlayer(); clearInvocations(event);
+        guard.onOpen(event); verify(event, never()).setCancelled(true);
+    }
+    @Test void beaconIsRestrictedIndependentlyOfGeneralContainers() {
         config.set("protections.containers", false);
-        clearInvocations(open, move);
-        guard.onOpen(open); guard.onInventoryMove(move);
-        verify(open, never()).setCancelled(true); verify(move, never()).setCancelled(true);
-        Inventory shulker = inventory(InventoryType.SHULKER_BOX);
-        when(open.getInventory()).thenReturn(shulker);
-        guard.onOpen(open);
-        verify(open).setCancelled(true); // Shulker toggle is independent.
+        Inventory beacon = inventory(InventoryType.BEACON);
+        InventoryOpenEvent event = mock(InventoryOpenEvent.class);
+        when(event.getInventory()).thenReturn(beacon); doReturn(player(false)).when(event).getPlayer();
+        guard.onOpen(event); verify(event).setCancelled(true);
+        config.set("protections.restricted-blocks", false); clearInvocations(event);
+        guard.onOpen(event); verify(event, never()).setCancelled(true);
     }
-    @Test void physicalAndEmptyHandInteractionsAreBlocked() {
+    @Test void ordinaryBlockInteractionIsAllowedAndOperatorsBypassAnchorAccess() {
         PlayerInteractEvent event = mock(PlayerInteractEvent.class);
-        guard.onInteract(event);
-        verify(event).setCancelled(true);
-        config.set("protections.block-interactions", false);
-        clearInvocations(event);
-        guard.onInteract(event);
-        verify(event, never()).setCancelled(true);
+        Block block = mock(Block.class); when(block.getType()).thenReturn(Material.STONE);
+        when(event.getClickedBlock()).thenReturn(block); doReturn(player(false)).when(event).getPlayer();
+        guard.onInteract(event); verify(event, never()).setCancelled(true);
+        when(block.getType()).thenReturn(Material.RESPAWN_ANCHOR);
+        guard.onInteract(event); verify(event).setCancelled(true);
+        doReturn(player(true)).when(event).getPlayer(); clearInvocations(event);
+        guard.onInteract(event); verify(event, never()).setCancelled(true);
     }
-    @Test void commandsRequireExactExplicitRootAndNamespaceAndPermitGui() {
-        config.set("allowed-player-commands", List.of("serverguard", "sguard", "serverguard:serverguard"));
-        for (String message : List.of("/fill ~ ~ ~ ~ ~ ~ air", "/minecraft:fill", "/execute run serverguard",
-                "/serverguardevil", "/other:serverguard")) {
-            PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(mock(Player.class), message, java.util.Set.of());
-            guard.onPlayerCommand(event);
-            assertTrue(event.isCancelled(), message);
-        }
-        for (String message : List.of("/serverguard", "/SGUARD", "/serverguard:serverguard", "/sguard ignored-argument", "/serverguard\tignored-argument")) {
-            PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(mock(Player.class), message, java.util.Set.of());
-            guard.onPlayerCommand(event);
-            assertFalse(event.isCancelled(), message);
-        }
-        config.set("protections.player-commands", false);
-        PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(mock(Player.class), "/fill", java.util.Set.of());
-        guard.onPlayerCommand(event);
-        assertFalse(event.isCancelled());
+    @Test void redstoneIsGlobalIncludingOperatorInteractionsAndAutomation() {
+        PlayerInteractEvent event = mock(PlayerInteractEvent.class);
+        Block block = mock(Block.class); when(block.getType()).thenReturn(Material.LEVER);
+        when(event.getClickedBlock()).thenReturn(block); doReturn(player(true)).when(event).getPlayer();
+        guard.onInteract(event); verify(event).setCancelled(true);
+        BlockRedstoneEvent power = mock(BlockRedstoneEvent.class);
+        guard.onRedstone(power); verify(power).setNewCurrent(0);
+        BlockPistonExtendEvent piston = mock(BlockPistonExtendEvent.class);
+        guard.onPistonExtend(piston); verify(piston).setCancelled(true);
+        BlockDispenseEvent dispenser = mock(BlockDispenseEvent.class);
+        guard.onDispense(dispenser); verify(dispenser).setCancelled(true);
+        InventoryMoveItemEvent transfer = mock(InventoryMoveItemEvent.class);
+        guard.onInventoryMove(transfer); verify(transfer).setCancelled(true);
+        config.set("protections.redstone", false); clearInvocations(power, piston);
+        guard.onRedstone(power); guard.onPistonExtend(piston);
+        verify(power, never()).setNewCurrent(anyInt()); verify(piston, never()).setCancelled(true);
+    }
+    @Test void entityDamageAndDropsRespectOperatorBypass() {
+        EntityDamageByEntityEvent damage = mock(EntityDamageByEntityEvent.class);
+        doReturn(player(true)).when(damage).getDamager();
+        guard.onDamage(damage); verify(damage, never()).setCancelled(true);
+        doReturn(player(false)).when(damage).getDamager(); when(damage.getEntity()).thenReturn(mock(ArmorStand.class));
+        guard.onDamage(damage); verify(damage).setCancelled(true);
+        PlayerDropItemEvent drop = mock(PlayerDropItemEvent.class); doReturn(player(true)).when(drop).getPlayer();
+        guard.onDrop(drop); verify(drop, never()).setCancelled(true);
+    }
+    @Test void explosionSourcesAreRemovedAndBlockBuildingLockDoesNotExist() {
+        ExplosionPrimeEvent prime = mock(ExplosionPrimeEvent.class); Entity entity = mock(Entity.class);
+        when(prime.getEntity()).thenReturn(entity);
+        guard.onPrime(prime); verify(prime).setCancelled(true); verify(entity).remove();
+        assertThrows(NoSuchMethodException.class, () -> ServerGuard.class.getMethod("onBreak", BlockBreakEvent.class));
+        assertThrows(NoSuchMethodException.class, () -> ServerGuard.class.getMethod("onPlayerCommand", PlayerCommandPreprocessEvent.class));
+    }
+    @Test void explosiveAndRedstoneListsCoverMultipleDimensionsAndCircuitTypes() {
+        for (Material type : new Material[]{Material.TNT, Material.TNT_MINECART, Material.END_CRYSTAL,
+                Material.RESPAWN_ANCHOR, Material.RED_BED, Material.FIREWORK_ROCKET, Material.FIREWORK_STAR})
+            assertTrue(GuardRules.explosiveItem(type), type.name());
+        for (Material type : new Material[]{Material.REDSTONE_WIRE, Material.COMPARATOR, Material.OBSERVER,
+                Material.PISTON, Material.HOPPER, Material.CRAFTER, Material.STONE_BUTTON, Material.OAK_PRESSURE_PLATE})
+            assertTrue(GuardRules.redstone(type), type.name());
+        assertFalse(GuardRules.redstone(Material.STONE));
+        assertFalse(guard.forbidden(Material.LAVA_BUCKET));
+        assertFalse(guard.forbidden(Material.FLINT_AND_STEEL));
+        assertTrue(GuardRules.explosiveEntity(EntityType.CREEPER));
+        assertTrue(GuardRules.explosiveEntity(EntityType.FIREWORK_ROCKET));
+    }
+    @Test void inventorySanitizerDeletesOnlyProhibitedItemsAndSkipsOperators() {
+        Inventory inventory = inventory(InventoryType.CHEST); when(inventory.getSize()).thenReturn(2);
+        ItemStack tnt = mock(ItemStack.class); when(tnt.getType()).thenReturn(Material.TNT);
+        ItemStack stone = mock(ItemStack.class); when(stone.getType()).thenReturn(Material.STONE);
+        when(inventory.getItem(0)).thenReturn(tnt); when(inventory.getItem(1)).thenReturn(stone);
+        WorldCleanup cleanup = new WorldCleanup(guard);
+        cleanup.sanitize(inventory);
+        verify(inventory).setItem(0, null); verify(inventory, never()).setItem(eq(1), any());
+        Player operator = player(true); cleanup.sanitize(operator);
+        verify(operator, never()).getInventory(); verify(operator, never()).getEnderChest();
+    }
+    @Test void bundlesCannotHideExplosivesFromInventoryCleanup() {
+        Inventory inventory = inventory(InventoryType.CHEST); when(inventory.getSize()).thenReturn(1);
+        ItemStack bundle = mock(ItemStack.class); when(bundle.getType()).thenReturn(Material.BUNDLE);
+        when(bundle.hasItemMeta()).thenReturn(true);
+        org.bukkit.inventory.meta.BundleMeta meta = mock(org.bukkit.inventory.meta.BundleMeta.class);
+        when(bundle.getItemMeta()).thenReturn(meta);
+        ItemStack tnt = mock(ItemStack.class); when(tnt.getType()).thenReturn(Material.TNT);
+        ItemStack stone = mock(ItemStack.class); when(stone.getType()).thenReturn(Material.STONE);
+        when(meta.getItems()).thenReturn(java.util.List.of(tnt, stone));
+        ItemStack copy = mock(ItemStack.class); when(bundle.clone()).thenReturn(copy);
+        when(inventory.getItem(0)).thenReturn(bundle);
+        new WorldCleanup(guard).sanitize(inventory);
+        verify(meta).setItems(java.util.List.of(stone));
+        verify(inventory).setItem(0, copy);
+    }
+    @Test void cleanupIsBoundedAndDoesNotForceLoadChunks() {
+        World world = mock(World.class); java.util.UUID id = java.util.UUID.randomUUID();
+        when(world.getUID()).thenReturn(id); when(server.getWorld(id)).thenReturn(world);
+        when(world.isChunkLoaded(0, 0)).thenReturn(true); when(world.getMinHeight()).thenReturn(0); when(world.getMaxHeight()).thenReturn(2);
+        Block stone = mock(Block.class); when(stone.getType()).thenReturn(Material.STONE);
+        when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenReturn(stone);
+        Chunk chunk = mock(Chunk.class); when(chunk.getWorld()).thenReturn(world);
+        config.set("cleanup.blocks-per-tick", 256);
+        WorldCleanup cleanup = new WorldCleanup(guard); cleanup.enqueue(chunk); cleanup.enqueue(chunk); cleanup.tick();
+        verify(world, times(256)).getBlockAt(anyInt(), anyInt(), anyInt());
+        when(world.isChunkLoaded(0, 0)).thenReturn(false); clearInvocations(world); cleanup.tick();
+        verify(world, never()).getBlockAt(anyInt(), anyInt(), anyInt());
+        verify(world, never()).getChunkAt(anyInt(), anyInt());
+    }
+    @Test void prohibitedPlacedBlocksAreDeletedWithoutDrops() {
+        Block tnt = mock(Block.class); when(tnt.getType()).thenReturn(Material.TNT);
+        new WorldCleanup(guard).cleanBlock(tnt);
+        verify(tnt).setType(Material.AIR, false); verify(tnt, never()).breakNaturally();
     }
 }

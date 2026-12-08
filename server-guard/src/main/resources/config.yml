@@ -1,27 +1,16 @@
-# true = protection enabled. Applies to everyone, including operators.
+# true enables protection. Operators bypass personal restrictions.
+# Explosive cleanup and redstone shutdown remain GLOBAL, including operator creations.
 protections:
   explosions: true
-  tnt: true
-  rockets: true
   shulker-boxes: true
-  block-changes: true
-  fire: true
-  liquids: true
   mob-griefing: true
   creative-inventory: true
   entity-protection: true
-  block-interactions: true
   containers: true
-  pistons: true
   entity-spawning: true
   item-transfers: true
-  player-commands: true
-
-# Exact command roots, without '/'. No wildcard matching or implicit namespace handling.
-# These defaults keep the admin GUI accessible; its permission is still required.
-# Additional entries also allow arguments, so allow only trusted commands.
-allowed-player-commands:
-  - serverguard
-  - sguard
-  - serverguard:serverguard
-  - serverguard:sguard
+  redstone: true
+  restricted-blocks: true
+cleanup:
+  # Main-thread block scan budget; existing and newly loaded chunks are queued.
+  blocks-per-tick: 8192

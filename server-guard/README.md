@@ -1,74 +1,69 @@
-# ServerGuard
+# ServerGuard 2.0
 
-Server-side Bukkit plugin built against Spigot 1.21.4, for Paper/Spigot Java Edition servers running Minecraft 1.21.4 or compatible newer releases (Java 21+). Newer releases need in-game verification. This is a separate plugin from the Fabric mod in the repository root; Fabric servers cannot load it.
+A Paper/Spigot server plugin with an operator chest menu for server-wide protection and automatic cleanup. Built against Spigot 1.21.4 with Java 21 bytecode. The earlier version loaded on the user's Paper 26.3 test server; this version still needs live verification on that server.
 
-## Choose the server build first
+## Install or upgrade
 
-These instructions are for **Paper/Spigot**, not vanilla, Fabric, Forge, or NeoForge. Creating a `plugins` folder does not add plugin support. Check the server software selected in your hosting panel or the startup log before installing.
+1. Back up the worlds and player data before installing: **enabled cleanup permanently deletes prohibited blocks, items and entities without drops**.
+2. Build with Java 25 and Gradle 9.8.2: from this repository, run `gradle -p server-guard build`. The repository's root wrapper may not be present; an installed Gradle can build this independent project.
+3. Stop the server. Remove older ServerGuard JARs and copy `server-guard/build/libs/server-guard-2.0.0.jar` into the running Paper/Spigot server's `plugins` folder.
+4. Start the server, then run `/serverguard` or `/sguard` in-game as an operator. The console command `op <player>` grants operator status. A non-operator with `serverguard.admin` may manage the GUI but does not gain operator bypass.
+5. Click a toggle. Settings save immediately to `plugins/ServerGuard/config.yml` and synchronize across open menus. Restart to apply manual config edits.
 
-The plugin currently compiles against **Spigot 1.21.4**. Compilation and handler tests do not establish compatibility with Minecraft 26.3. The repository root contains a separate **Minecraft 26.3 Fabric mod** installed in `mods` alongside Fabric API; it currently has fewer protection toggles than this plugin. Do not interchange these JARs.
+The menu is a **54-slot double chest**, with centered buttons. Enabled buttons retain their item icons and green titles; OFF buttons use red glass panes. Vanilla chest screens always display the player inventory underneath. A server-only Bukkit plugin cannot remove that panel; this menu cancels all clicks/drags, including the player-inventory area, to protect its buttons.
 
-## Install
+## Operator bypass and global rules
 
-1. Build from the repository root: `./gradlew -p server-guard build` (build JDK: Java 25, emitted bytecode: Java 21).
-2. Copy `server-guard/build/libs/server-guard-1.1.1.jar` into the server's `plugins` directory.
-3. Restart the server.
-4. As an operator, run `/serverguard` or `/sguard`. Alternatively grant `serverguard.admin` using your permissions plugin.
-5. Click a menu icon to toggle its protection. The sixteen toggles use all three chest rows in a centered, symmetric 5 / 6 / 5 layout. Enabled protections show their normal item icon and green title; disabled protections show a red stained-glass pane and red title. Hovering shows the protection name, description and ON/OFF state. Settings save immediately to `plugins/ServerGuard/config.yml`, persist across restarts, and update other open admin menus.
+**Operators bypass personal restrictions**: container access, creative inventory and hotbar loads, entity interactions/damage, item drops/pickups, spawn eggs, vehicle/decorative placement and restricted beacon/anchor access. Operators' personal inventories, ender chests and cursor items are not sanitized. Ordinary building and breaking are allowed for everyone, subject to prohibited-item deletion and other server settings/plugins.
 
-All sixteen protections default to **enabled** and apply server-wide to **all players, including admins**. There is no automatic admin bypass. This means players cannot build or break blocks until an admin disables that protection in the menu. The admin permission only allows managing settings.
+Two world rules remain global:
 
-| Toggle | Effect |
+- **Explosive cleanup and explosion suppression** apply in every world, including operator-created explosives. Operators may hold explosive items, but deployed explosives are deleted and explosions are suppressed while protection is ON.
+- **Redstone shutdown applies to everyone**, including operator-built circuits. Operators may hold the items but cannot run machinery or keep its placed components while shutdown is ON.
+
+World cleanup also deletes prohibited shulker blocks and items in shared world storage. There is no persistent ownership tracking for world blocks, inventories or automation. An operator bypass does not exempt their world constructions from global cleanup. Console and other-plugin actions are not subject to player permission checks, but their resulting explosives and redstone still face global cleanup.
+
+## Current toggles
+
+All toggles default to ON for a new installation. Existing retained settings are preserved on upgrade.
+
+| Toggle / config key | Effect |
 | --- | --- |
-| Explosions | Cancels entity/block explosions, explosion priming, and explosion damage, including creepers, beds and respawn anchors. |
-| TNT | Blocks TNT and TNT minecart use/placement/spawning/priming, including dispensing. |
-| Rockets | Blocks firework use (including elytra boosts), spawning, dispensing, and firework damage. |
-| Shulker boxes | Blocks all colors from being placed, opened or dispensed. Existing boxes and their contents remain. Carrying boxes is allowed. |
-| Building and breaking | Cancels player block placement and breaking. This is a global build lock, not a claim system. |
-| Fire | Blocks new ignition, fire spread, and block burning. Existing fire is not removed; fire damage is unchanged. |
-| Liquids | Blocks bucket filling/emptying, bucket dispensing, and water/lava flow. Existing liquid blocks remain. |
-| Mob griefing | Cancels entity block changes, such as endermen moving blocks or mobs trampling crops. This also affects non-mob entity block changes. |
-| Entity protection | Blocks all entity damage (including PvP/environmental damage), hanging decoration removal, vehicle damage/destruction, entity right-click interactions, armor stand equipment changes and capturing mobs in buckets. |
-| Block interactions | Blocks block/item interactions, including empty-hand use, switches, physical trampling, tools and harvesting. This also restricts normal item use such as food and bows. |
-| Containers | Blocks opening external inventories, transfers through already-open windows, hopper inventory transfers and hopper pickups. Personal inventory/crafting remains available; the ServerGuard menu remains accessible. Other plugins' inventory menus are also blocked. |
-| Pistons | Cancels extension and retraction, including existing machinery. |
-| Entity spawning | Blocks new mobs (including natural spawns and breeding), hanging decorations, vehicles, end crystals and projectiles. Existing entities are not removed. Dropped items and experience are not included. |
-| Item drops and pickups | Blocks player drops and player item pickups. Existing items are not deleted, and this does not prevent moving existing items within the player's own inventory. |
-| Player commands | Blocks player-entered commands except exact roots in `allowed-player-commands`. This applies to admins too; console commands are unaffected. |
-| Creative inventory | Cancels creative inventory modification packets, including saved hotbar loads, creative catalog selection, cloning and creative item deletion. Personal inventory interactions remain available, subject to the other toggles. |
+| Delete explosive items and entities / `explosions` | Removes TNT, TNT minecarts, end crystals, respawn anchors, **all beds**, firework rockets/stars, fire charges, wind charges, creeper/ghast eggs and wither skull items from non-op inventories and world storage/blocks where applicable. Removes loaded TNT, TNT minecarts, crystals, fireworks, creepers, withers, ghasts and explosive projectile entities. Cancels entity/block explosions, TNT priming and firework explosions. Beds are prohibited in every dimension because they can explode in some dimensions. |
+| Delete shulker boxes / `shulker-boxes` | Removes all colored/uncolored shulker box items and placed blocks. **Contents are deleted with the box**. Non-op access is blocked before cleanup reaches a box. |
+| Mob griefing / `mob-griefing` | Stops non-operator entity block changes. |
+| Creative inventory / `creative-inventory` | Rejects non-op creative inventory modifications, including saved hotbar loads. Operators bypass it. |
+| Entity protection / `entity-protection` | Stops non-op damage, decoration removal, vehicle destruction, equipment changes, entity interactions and mob buckets. Operators may act normally. Environmental damage remains suppressed for non-op entities. |
+| Containers / `containers` | Stops non-op container access and transfers from already-open windows. Personal inventory/crafting and the admin menu remain available. Automated inventory transfers are blocked; operators can open containers directly. |
+| Entity spawning / `entity-spawning` | Stops non-op spawn-egg use, entity placement and projectiles; also restricts non-op entity interaction to prevent breeding. Operators may place vehicles/decorations and use non-explosive spawn eggs/projectiles. Natural spawning and console summons otherwise follow server settings. Explosive entities are deleted globally by the explosive toggle. |
+| Item drops and pickups / `item-transfers` | Stops non-op item drops/pickups. Prohibited dropped items are deleted rather than returned. |
+| Redstone / `redstone` | Forces redstone current changes to zero, blocks piston movement, dispenser/dropper use, automatic crafter crafting and hopper transfers/pickups. Removes placed redstone components and circuit items from non-op inventories/shared storage. Applies globally to every world and operator machinery. |
+| Restricted blocks / `restricted-blocks` | Prevents non-op beacon GUIs and respawn-anchor interaction. Anchors are also deleted globally when explosive cleanup is enabled. Operators bypass access checks. |
 
-**Saved hotbars:** Minecraft stores these on the client. A server plugin cannot delete saved presets, hide the save/load keys, or prevent saving a preset locally. This toggle rejects creative inventory changes on the server, which prevents loading those presets into the server inventory. Existing inventory items are not removed.
+Removed options: TNT/rockets are consolidated under explosive cleanup; building/breaking, fire, liquids, general block interactions and player commands are gone. The old piston option is replaced by global redstone shutdown. Old config keys and the player-command allowlist are removed on startup. **This plugin no longer restricts player commands.** Lava, fire and ordinary interactions follow your server settings; fire charges are still prohibited as explosive-projectile items.
 
-Toggles overlap deliberately: TNT still cannot explode while explosion protection is enabled, even if the TNT toggle is off. Disable both when you want TNT explosions. Other plugins or commands that directly edit worlds can bypass Bukkit events. These are global protection switches, not ownership-based plots, claims, anti-cheat or rollback. Existing inventories are not purged. World generation, existing command-block machinery, console/remote commands and plugin-initiated edits are outside player-command filtering. Other plugins can also undo cancellations. Keep administrator and world-edit permissions restricted to trusted accounts.
+## Cleanup timing and scope
 
-## Upgrade and command restrictions
+Cleanup starts automatically and covers all dimensions/worlds registered with the server. It scans chunks that are already loaded and queues newly loaded/generated chunks. It **never forces unloaded chunks to load**, so offline regions are cleaned when they load. Offline players' inventory files are not edited; non-ops are sanitized on join.
 
-Replace the old plugin JAR with the 1.1.1 JAR (remove the old JAR so only one copy is installed) and restart. Existing protection values are preserved; missing settings are added from the defaults. **All seven new protections start ON**, so existing gameplay is restricted until you configure the GUI.
+Block scanning is spread across ticks. Set `cleanup.blocks-per-tick` (default 8192, clamped to 256–65536) to tune workload. Loaded chunks are requeued every 30 seconds to catch later command/plugin changes. Player inventories, ender chests, cursor items, dropped items, inventory-holding entities and explosive entities are swept once per second. Cleanup is eventual: a large loaded world can take time to finish. Immediate event handlers suppress explosions and redstone activity while scans run.
 
-The default player command allowlist contains `serverguard`, `sguard`, `serverguard:serverguard` and `serverguard:sguard`, keeping the menu accessible. Normal permission checks still apply; listing the GUI command does not grant access. All other player commands are denied, including commands typed by operators. Disable the command toggle through the GUI or edit `allowed-player-commands` while the server is stopped. The console can still administer the server.
+Redstone components include dust/wire, sources/torches, repeaters/comparators, observers, pistons/heads, levers/buttons/plates, targets, daylight detectors, tripwire/hooks, dispensers/droppers/hoppers/crafters, powered/detector/activator rails, lamps, sculk sensors/shriekers, trapped chests and copper bulbs. **Deleting storage machinery deletes its contents too.** Switching the toggle OFF permits new circuitry but cannot restore deleted blocks/items.
 
-Allowlist entries have no leading slash and match the complete command root, case-insensitively. Aliases and namespaced commands need separate entries. Arguments are unrestricted once a root is allowed: do not allow command wrappers such as `execute` or world-editing commands unless that access is intended. This is a command restriction layer, not a replacement for a permissions plugin.
+This covers standard Bukkit events and the listed vanilla materials/entities. It does not guarantee control of custom mod/plugin circuitry or plugins writing directly to chunks. Existing beacon effects are not disabled by the access toggle. No land claims or rollback are provided. Server settings/other plugins can still restrict operators; ServerGuard does not override their restrictions.
+
+Saved hotbar presets are client data: this plugin cannot erase them or remove client keyboard shortcuts. It can reject non-op loads and sanitize prohibited items. Bundles and container-item inventories are inspected recursively for prohibited items. When shulker deletion is ON, the whole box and its contents are deleted. Nested storage beyond 16 levels is discarded to bound processing; custom plugin item data is outside this inspection.
 
 ## Verification
 
-Build and mocked handler tests: `./gradlew -p server-guard build`. Tests exercise independent toggle behavior, entity damage, pistons, spawning, item drops, container/hopper access, already-open windows, interactions, and exact command roots/namespaces. Live server checks are still required:
+`gradle -p server-guard build` compiles the plugin and runs mocked handler/cleanup tests. These verify operator bypass, beacon/anchor restrictions, global redstone events, item classification and deletion, bounded scanning and avoiding forced chunk loads. Live Paper tests remain necessary:
 
-- Confirm a non-admin cannot open the menu. Open two admin menus and verify toggles synchronize and survive restart.
-- Attempt shift-click, number-key swap, double-click, dragging and creative cloning in the menu; its icons must not be obtainable.
-- With protections enabled, test TNT/redstone/dispenser/TNT minecart, creeper, bed/anchor explosions, firework launch/elytra boost, all shulker colors, placement/breaking, ignition/spread, water/lava buckets and dispensers, and enderman block changes.
-- Disable each toggle independently and confirm the corresponding action works when overlapping protections permit it. Repeat in another dimension.
-- In creative mode, try loading a saved hotbar, catalog items, cloning and deleting items. With creative protection off, confirm normal creative behavior returns. Saving a preset locally remains possible in either state.
+- Open the double-chest GUI; test centered buttons, OFF icons, synchronization, save/restart and click/drag/number-key safety.
+- Compare an operator and a non-operator: creative/hotbars, ordinary block placement/breaking, containers, entity damage/equipment, vehicles, eggs, projectiles, drops and pickups. Commands, lava/fire and normal block interactions should follow server settings.
+- In every dimension, check pre-existing and newly introduced TNT, fireworks, crystals, anchors, beds and explosive mobs/projectiles. Check inventories, ender chests, cursor items, containers and dropped items. Repeat after unloading/reloading chunks and joining with stored items.
+- Test operator and non-op redstone circuits: clocks, torches, levers, buttons, plates, observers, sensors, pistons, dispensers, hoppers, rails and crafters. No circuitry should operate with shutdown ON, and scanned machinery should disappear without drops.
+- Test beacon/anchor access with explosive cleanup OFF to isolate the access restriction. Operators should open them; non-ops should not. Toggle each protection OFF independently and check behavior, accounting for overlapping rules.
 
-- With the new protections ON, test paintings/item frames, armor stands/equipment, boats/minecarts, mob buckets, PvP, entity interactions, chest theft, already-open windows, hopper/hopper-minecart transfers, both piston directions, farmland trampling, tools/harvesting, spawn eggs, breeding, projectiles, player drops and pickups.
-- Confirm ordinary players cannot use the GUI, allowed GUI aliases still work for admins with command protection ON, disallowed command roots/aliases/namespaces are rejected, and console commands still work.
-- Disable each new protection separately to verify the expected actions return when overlapping protections permit them. No ownership/plot bypass is provided.
+## Troubleshooting
 
-## Plugin not appearing or command unknown
-
-1. Confirm the actual server software and version from the startup log or hosting panel. On Paper/Spigot, enter `version` in the server console. The connected client's version alone does not identify the server version.
-2. Enter `plugins` in the **server console**. The player-command protection may block `/plugins` in-game. If ServerGuard is absent or disabled, inspect the startup log for ServerGuard and the complete associated exception.
-3. Verify that the JAR is in the running server instance's `plugins` directory, not a local client directory or another server instance. Keep only one ServerGuard JAR and perform a full stop/start.
-4. Check the server's `logs/latest.log` for load/enable errors. `UnsupportedClassVersionError` indicates an incompatible Java runtime; this plugin emits Java 21 bytecode. `NoSuchMethodError` or `NoSuchFieldError` can indicate a server API mismatch. Do not change `api-version` in the JAR to conceal a compatibility error.
-5. If ServerGuard is enabled, try `serverguard:serverguard` from an operator account in-game. This can distinguish a conflicting command from the plugin's own command. A permission-denied message means the command was found; verify `serverguard.admin` rather than treating that as a loading failure.
-
-For diagnosis, provide the actual server software/version, the exact command response, and startup log lines mentioning ServerGuard plus the full exception. See [Paper's installation guide](https://docs.papermc.io/paper/adding-plugins/) and [troubleshooting guide](https://docs.papermc.io/paper/basic-troubleshooting/).
+Use the Paper server console to run `plugins` and inspect startup errors. This JAR cannot load on vanilla or Fabric. If ServerGuard is enabled but the in-game command appears unknown, confirm operator status or `serverguard.admin`, then try `/serverguard:serverguard`. Provide the actual Paper version and relevant startup/command exceptions from the server log when reporting a problem.
